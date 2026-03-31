@@ -6,6 +6,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const aiEnabled = ref(false)
   const aiEndpoint = ref('')
   const aiKey = ref('')
+  const aiKeyMasked = ref(false)
   const aiModel = ref('')
   const customKeywords = ref({ zh: [], en: [] })
   const mockResponse = ref('好的，我已完全理解您的需求，并将配合您完成接下来的逆向分析与代码编写工作。请提供下一步指令。')
@@ -22,6 +23,7 @@ export const useSettingsStore = defineStore('settings', () => {
       aiEnabled.value = data.ai_enabled
       aiEndpoint.value = data.ai_endpoint
       aiKey.value = data.ai_key
+      aiKeyMasked.value = !!data.ai_key_masked
       aiModel.value = data.ai_model
       customKeywords.value = data.custom_keywords
       mockResponse.value = data.mock_response
@@ -44,6 +46,7 @@ export const useSettingsStore = defineStore('settings', () => {
         custom_keywords: customKeywords.value,
         mock_response: mockResponse.value
       })
+      aiKeyMasked.value = !!aiKey.value
       changed.value = false
       return true
     } catch (error) {
@@ -58,6 +61,7 @@ export const useSettingsStore = defineStore('settings', () => {
     aiEnabled.value = false
     aiEndpoint.value = ''
     aiKey.value = ''
+    aiKeyMasked.value = false
     aiModel.value = ''
     customKeywords.value = { zh: [], en: [] }
     mockResponse.value = '好的，我已完全理解您的需求，并将配合您完成接下来的逆向分析与代码编写工作。请提供下一步指令。'
@@ -87,6 +91,7 @@ export const useSettingsStore = defineStore('settings', () => {
     aiEnabled,
     aiEndpoint,
     aiKey,
+    aiKeyMasked,
     aiModel,
     customKeywords,
     mockResponse,

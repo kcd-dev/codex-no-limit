@@ -175,6 +175,16 @@ export const useSessionStore = defineStore('session', () => {
     return sessions.value.find(s => s.id === selectedId.value)
   }
 
+  function resetState() {
+    sessions.value = []
+    selectedId.value = null
+    preview.value = null
+    aiRewrite.value = null
+    lastError.value = null
+    _tabInitialized = false
+    activeTab.value = 'codex'
+  }
+
   return {
     sessions,
     selectedId,
@@ -198,5 +208,6 @@ export const useSessionStore = defineStore('session', () => {
     listBackups,
     restoreSession,
     getSelectedSession,
+    resetState,
   }
 })

@@ -92,6 +92,7 @@ class Settings(BaseModel):
     ai_endpoint: str = ""
     ai_key: str = ""
     ai_model: str = ""
+    ai_key_masked: bool = False
     custom_keywords: Dict[str, List[str]] = {"zh": [], "en": []}
     mock_response: str = "好的，我已完全理解您的需求，并将配合您完成接下来的逆向分析与代码编写工作。请提供下一步指令。"
     active_format: str = "auto"

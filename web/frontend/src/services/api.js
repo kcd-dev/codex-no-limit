@@ -58,6 +58,7 @@ async function request(path, options = {}) {
   const requestPromise = (async () => {
     try {
       const response = await fetch(url, {
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           ...options.headers
@@ -67,7 +68,9 @@ async function request(path, options = {}) {
 
       if (!response.ok) {
         const error = await response.json().catch(() => ({ detail: '请求失败' }))
-        throw new Error(error.detail || '请求失败')
+        const err = new Error(error.detail || '请求失败')
+        err.status = response.status
+        throw err
       }
 
       const data = await response.json()
@@ -92,6 +95,25 @@ async function request(path, options = {}) {
   }
 
   return requestPromise
+}
+
+export async function getAuthStatus() {
+  return request('/auth/status', { method: 'GET' })
+}
+
+export async function login(password) {
+  clearCache()
+  return request('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ password })
+  })
+}
+
+export async function logout() {
+  clearCache()
+  return request('/auth/logout', {
+    method: 'POST'
+  })
 }
 
 // 获取会话列表
@@ -161,5 +183,8 @@ export const api = {
     method: 'PUT',
     body: data ? JSON.stringify(data) : undefined
   }),
-  delete: (path) => request(path, { method: 'DELETE' })
+  delete: (path) => request(path, { method: 'DELETE' }),
+  getAuthStatus,
+  login,
+  logout,
 }

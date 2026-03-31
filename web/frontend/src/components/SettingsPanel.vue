@@ -35,7 +35,7 @@
                 type="password"
                 show-password-on="click"
                 :placeholder="$t('settings.apiKeyPlaceholder')"
-                @update:value="settingsStore.markChanged"
+                @update:value="handleAiKeyChange"
               />
             </n-form-item>
 
@@ -182,6 +182,11 @@ const enKeywords = computed(() => settingsStore.customKeywords.en || [])
 
 function handleKeywordsChange(lang, value) {
   settingsStore.customKeywords[lang] = value
+  settingsStore.markChanged()
+}
+
+function handleAiKeyChange() {
+  settingsStore.aiKeyMasked = false
   settingsStore.markChanged()
 }
 

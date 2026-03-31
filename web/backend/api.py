@@ -11,7 +11,7 @@ import shutil
 from datetime import datetime
 from typing import Optional
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 import time as _time
@@ -37,6 +37,18 @@ from codex_session_patcher.core import (
 )
 from codex_session_patcher.core.patcher import clean_session_jsonl, save_session_jsonl
 from codex_session_patcher.core.sqlite_adapter import OpenCodeDBAdapter, DEFAULT_OPENCODE_DB
+from .auth import (
+    COOKIE_NAME,
+    MASKED_SECRET,
+    create_session_token,
+    get_allowed_origins,
+    is_auth_configured,
+    is_origin_allowed,
+    is_request_authenticated,
+    is_websocket_authenticated,
+    mask_secret,
+    verify_login_password,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -569,7 +581,10 @@ def save_settings(settings: Settings) -> bool:
         os.chmod(config_dir, 0o700)
         # 读取现有配置以保留额外字段
         existing = _load_raw_config()
-        existing.update(settings.model_dump())
+        payload = settings.model_dump()
+        if payload.get('ai_key') == MASKED_SECRET:
+            payload['ai_key'] = existing.get('ai_key', '')
+        existing.update(payload)
         with open(DEFAULT_CONFIG_FILE, 'w', encoding='utf-8') as f:
             json.dump(existing, f, ensure_ascii=False, indent=2)
         os.chmod(DEFAULT_CONFIG_FILE, 0o600)
@@ -846,7 +861,11 @@ async def restore_session(session_id: str, backup_filename: str):
 @router.get("/settings", response_model=Settings)
 async def get_settings():
     """获取设置"""
-    return load_settings()
+    settings = load_settings()
+    data = settings.model_dump()
+    data['ai_key'] = mask_secret(settings.ai_key)
+    data['ai_key_masked'] = bool(settings.ai_key)
+    return data
 
 
 @router.put("/settings")
@@ -862,12 +881,62 @@ async def update_settings(settings: Settings):
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     """WebSocket 连接"""
+    origin = websocket.headers.get('origin')
+    if not is_origin_allowed(origin):
+        await websocket.close(code=4403, reason="Origin not allowed")
+        return
+    if not is_auth_configured() or not is_websocket_authenticated(websocket):
+        await websocket.close(code=4401, reason="Unauthorized")
+        return
     await manager.connect(websocket)
     try:
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
-        manager.disconnect(websocket)
+        if websocket in manager.active_connections:
+            manager.disconnect(websocket)
+
+
+@router.get("/auth/status")
+async def auth_status(request: Request):
+    """获取当前登录状态。"""
+    return {
+        "configured": is_auth_configured(),
+        "authenticated": is_request_authenticated(request) if is_auth_configured() else False,
+        "allowed_origins": get_allowed_origins(),
+    }
+
+
+@router.post("/auth/login")
+async def auth_login(body: dict, response: Response):
+    """密码登录，写入 HttpOnly Cookie。"""
+    if not is_auth_configured():
+        raise HTTPException(status_code=503, detail="Web 管理密码未配置")
+
+    password = str(body.get("password", "") or "")
+    if not password:
+        raise HTTPException(status_code=400, detail="密码不能为空")
+    if not verify_login_password(password):
+        raise HTTPException(status_code=401, detail="密码错误")
+
+    token = create_session_token()
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        httponly=True,
+        secure=False,
+        samesite="strict",
+        max_age=7 * 24 * 60 * 60,
+        path="/",
+    )
+    return {"success": True}
+
+
+@router.post("/auth/logout")
+async def auth_logout(response: Response):
+    """退出登录。"""
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return {"success": True}
 
 
 # ─── CTF 配置 API ────────────────────────────────────────────────────────────

@@ -2,6 +2,38 @@
   <n-config-provider :theme="darkTheme" :locale="naiveLocale" :date-locale="naiveDateLocale">
     <n-message-provider>
       <n-dialog-provider>
+        <n-modal
+          :show="showAuthModal"
+          :mask-closable="false"
+          :close-on-esc="false"
+          :show-icon="false"
+          preset="card"
+          title="Web 管理认证"
+          :style="{ width: '420px' }"
+        >
+          <n-space vertical>
+            <n-alert v-if="!authStore.configured" type="error" :bordered="false">
+              未检测到 Web 管理密码。请先设置环境变量 <code>CODEX_PATCHER_WEB_PASSWORD</code>
+              或在 <code>~/.codex-patcher/config.json</code> 中写入 <code>web_password_hash</code>。
+            </n-alert>
+            <template v-else>
+              <n-text depth="3">请输入 Web 管理密码后继续。</n-text>
+              <n-input
+                v-model:value="loginPassword"
+                type="password"
+                show-password-on="click"
+                placeholder="请输入管理密码"
+                @keyup.enter="handleLogin"
+              />
+              <n-alert v-if="authError" type="error" :bordered="false">
+                {{ authError }}
+              </n-alert>
+              <n-button type="primary" block :loading="authStore.loading" @click="handleLogin">
+                登录
+              </n-button>
+            </template>
+          </n-space>
+        </n-modal>
         <n-layout class="app-layout">
         <!-- 顶部 Header -->
         <n-layout-header bordered class="app-header">
@@ -58,6 +90,9 @@
             </n-button>
 
             <LocaleSwitch />
+            <n-button v-if="authStore.authenticated" size="small" quaternary @click="handleLogout">
+              退出
+            </n-button>
           </div>
 
           <!-- 赞助弹窗 -->
@@ -175,6 +210,7 @@ import { useSessionStore } from './stores/sessionStore'
 import { useSettingsStore } from './stores/settingsStore'
 import { useLogStore } from './stores/logStore'
 import { useLocaleStore } from './stores/localeStore'
+import { useAuthStore } from './stores/authStore'
 
 const { t } = useI18n()
 const activeTab = ref('sessions')
@@ -192,6 +228,10 @@ const sessionStore = useSessionStore()
 const settingsStore = useSettingsStore()
 const logStore = useLogStore()
 const localeStore = useLocaleStore()
+const authStore = useAuthStore()
+const loginPassword = ref('')
+const authError = ref('')
+const showAuthModal = computed(() => !authStore.authenticated)
 
 // Naive UI locale
 const naiveLocale = computed(() => {
@@ -202,12 +242,9 @@ const naiveDateLocale = computed(() => {
   return localeStore.currentLocale === 'en-US' ? dateEnUS : dateZhCN
 })
 
-// 初始化：加载会话列表
-sessionStore.fetchSessions()
-
 // Tab 切换时加载设置
 function handleTabChange(tab) {
-  if (tab === 'settings') {
+  if (tab === 'settings' && authStore.authenticated) {
     settingsStore.loadSettings()
   }
 }
@@ -223,6 +260,7 @@ const checkMobile = () => {
 onMounted(() => {
   checkMobile()
   window.addEventListener('resize', checkMobile)
+  initializeApp()
 })
 
 onUnmounted(() => {
@@ -235,6 +273,13 @@ let reconnectTimer = null
 const wsConnected = ref(false)
 
 const connectWebSocket = () => {
+  if (!authStore.authenticated) {
+    return
+  }
+  if (ws) {
+    ws.close()
+    ws = null
+  }
   const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   const wsUrl = `${wsProtocol}//${window.location.host}/api/ws`
 
@@ -249,7 +294,9 @@ const connectWebSocket = () => {
     wsConnected.value = false
     console.log('WebSocket disconnected, reconnecting...')
     // 3秒后重连
-    reconnectTimer = setTimeout(connectWebSocket, 3000)
+    if (authStore.authenticated) {
+      reconnectTimer = setTimeout(connectWebSocket, 3000)
+    }
   }
 
   ws.onerror = (error) => {
@@ -269,7 +316,49 @@ const connectWebSocket = () => {
   }
 }
 
-connectWebSocket()
+async function initializeApp() {
+  try {
+    await authStore.checkAuth()
+    if (authStore.authenticated) {
+      await afterLoginReady()
+    }
+  } catch (error) {
+    authError.value = error.message || '初始化认证失败'
+  }
+}
+
+async function afterLoginReady() {
+  authError.value = ''
+  loginPassword.value = ''
+  await sessionStore.fetchSessions()
+  connectWebSocket()
+}
+
+async function handleLogin() {
+  authError.value = ''
+  try {
+    await authStore.login(loginPassword.value)
+    await afterLoginReady()
+  } catch (error) {
+    authError.value = error.message || '登录失败'
+  }
+}
+
+async function handleLogout() {
+  try {
+    await authStore.logout()
+  } finally {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+    if (ws) {
+      ws.close()
+      ws = null
+    }
+    sessionStore.resetState()
+  }
+}
 
 // 组件卸载时清理 WebSocket
 onUnmounted(() => {
