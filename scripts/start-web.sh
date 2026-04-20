@@ -9,8 +9,12 @@ PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 echo "🚀 Codex Session Patcher Web UI"
 echo "================================"
 
-# 检查 Python
-if ! command -v python3 &> /dev/null; then
+# 统一选择 Python 解释器，避免 pip 和运行时落到不同版本
+if command -v python &> /dev/null; then
+    PYTHON_BIN="python"
+elif command -v python3 &> /dev/null; then
+    PYTHON_BIN="python3"
+else
     echo "❌ Python 3 未安装"
     exit 1
 fi
@@ -24,7 +28,7 @@ fi
 # 安装 Python 依赖
 echo "📦 安装 Python 依赖..."
 cd "$PROJECT_DIR"
-pip install -e ".[web]" -q
+"$PYTHON_BIN" -m pip install -e ".[web]" -q
 
 # 安装前端依赖
 echo "📦 安装前端依赖..."
@@ -40,9 +44,9 @@ npm run build
 # 启动后端服务
 echo "🌐 启动服务..."
 echo ""
-echo "访问地址: http://127.0.0.1:8080"
+echo "访问地址: http://127.0.0.1:47832"
 echo "按 Ctrl+C 停止服务"
 echo ""
 
 cd "$PROJECT_DIR"
-python -m web.backend.main
+"$PYTHON_BIN" -m web.backend.main

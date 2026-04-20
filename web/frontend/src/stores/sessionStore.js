@@ -3,6 +3,8 @@ import { ref, computed } from 'vue'
 import * as api from '../services/api'
 import { useSettingsStore } from './settingsStore'
 
+const DEFAULT_SESSION_LIMIT = 10
+
 export const useSessionStore = defineStore('session', () => {
   const sessions = ref([])
   const selectedId = ref(null)
@@ -11,46 +13,50 @@ export const useSessionStore = defineStore('session', () => {
   const previewLoading = ref(false)
   const aiRewrite = ref(null)
   const aiRewriteLoading = ref(false)
-  const lastError = ref(null) // 最近一次错误信息，组件层可监听并展示
-  const activeTab = ref('codex') // 'codex' | 'claude_code' | 'opencode'
+  const lastError = ref(null)
+  const activeTab = ref('codex')
   let _tabInitialized = false
 
-  // 按格式拆分
   const codexSessions = computed(() => sessions.value.filter(s => s.format === 'codex'))
   const claudeSessions = computed(() => sessions.value.filter(s => s.format === 'claude_code'))
   const opencodeSessions = computed(() => sessions.value.filter(s => s.format === 'opencode'))
 
-  // 当前 Tab 的会话
   const activeTabSessions = computed(() => {
     if (activeTab.value === 'codex') return codexSessions.value
     if (activeTab.value === 'opencode') return opencodeSessions.value
     return claudeSessions.value
   })
 
-  async function fetchSessions(checkRefusal = true) {
+  async function fetchSessions(checkRefusal = true, forceRefresh = false) {
     loading.value = true
     try {
-      // 固定拉取全部格式，客户端按 format 字段拆分
-      const data = await api.getSessions(!checkRefusal, 'auto')
-      sessions.value = data.sessions
+      const settingsStore = useSettingsStore()
+      const skipCheck = !checkRefusal
+      const requests = [
+        api.getSessions(skipCheck, 'codex', forceRefresh, DEFAULT_SESSION_LIMIT),
+      ]
 
-      // 仅首次加载时自动选 Tab，刷新时保留当前 Tab
+      if (settingsStore.claudeCodeEnabled) {
+        requests.push(api.getSessions(skipCheck, 'claude_code', forceRefresh, DEFAULT_SESSION_LIMIT))
+      }
+      if (settingsStore.opencodeEnabled) {
+        requests.push(api.getSessions(skipCheck, 'opencode', forceRefresh, DEFAULT_SESSION_LIMIT))
+      }
+
+      const results = await Promise.all(requests)
+      sessions.value = results.flatMap(result => result.sessions)
+
       if (!_tabInitialized) {
         _tabInitialized = true
-        // Codex 优先，有数据就停在 Codex
         if (codexSessions.value.length > 0) {
           activeTab.value = 'codex'
-        } else {
-          const settingsStore = useSettingsStore()
-          if (settingsStore.claudeCodeEnabled && claudeSessions.value.length > 0) {
-            activeTab.value = 'claude_code'
-          } else if (opencodeSessions.value.length > 0) {
-            activeTab.value = 'opencode'
-          }
+        } else if (settingsStore.claudeCodeEnabled && claudeSessions.value.length > 0) {
+          activeTab.value = 'claude_code'
+        } else if (settingsStore.opencodeEnabled && opencodeSessions.value.length > 0) {
+          activeTab.value = 'opencode'
         }
       }
 
-      // 自动选中当前 Tab 的第一条会话（仅初次无选中时）
       if (!selectedId.value && activeTabSessions.value.length > 0) {
         await selectSession(activeTabSessions.value[0].id)
       }
@@ -64,7 +70,6 @@ export const useSessionStore = defineStore('session', () => {
 
   function setActiveTab(tab) {
     activeTab.value = tab
-    // Tab 切换时重置预览，但不重新请求 API
     const stillExists = activeTabSessions.value.find(s => s.id === selectedId.value)
     if (!stillExists) {
       selectedId.value = null

@@ -19,10 +19,33 @@ from .auth import (
 )
 
 
+def ensure_default_ctf_profile_mode() -> None:
+    """默认确保 Codex Profile CTF/渗透模式可用，不再改写普通会话的全局默认行为。"""
+    auto_enable = os.getenv("CODEX_PATCHER_AUTO_ENABLE_PROFILE", "1").strip().lower()
+    if auto_enable in {"0", "false", "no", "off"}:
+        print("ℹ️ 已跳过默认 Profile CTF/渗透模式启用（CODEX_PATCHER_AUTO_ENABLE_PROFILE=0）")
+        return
+
+    from codex_session_patcher.ctf_config import CTFConfigInstaller, check_ctf_status
+
+    status = check_ctf_status()
+    if status.installed:
+        print("✓ 已确认 Codex Profile CTF/渗透模式可用（使用 codex -p ctf）")
+        return
+
+    success, message = CTFConfigInstaller().install()
+    if not success:
+        raise RuntimeError(f"默认启用 Codex Profile CTF/渗透模式失败: {message}")
+
+    print("🔥 已默认确保 Codex Profile CTF/渗透模式可用（使用 codex -p ctf）")
+    print(message)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """应用生命周期"""
     # 启动时
+    ensure_default_ctf_profile_mode()
     print("🚀 Codex Session Patcher Web UI 启动中...")
     yield
     # 关闭时
@@ -44,11 +67,11 @@ async def auth_middleware(request: Request, call_next):
     if not path.startswith("/api"):
         return await call_next(request)
 
-    if path in ("/api/auth/login", "/api/auth/status"):
+    if not is_auth_configured():
         return await call_next(request)
 
-    if not is_auth_configured():
-        return build_auth_error("Web 管理密码未配置，请先设置 CODEX_PATCHER_WEB_PASSWORD 或 ~/.codex-patcher/config.json 中的 web_password_hash", status_code=503)
+    if path in ("/api/auth/login", "/api/auth/status"):
+        return await call_next(request)
 
     if not is_request_authenticated(request):
         return build_auth_error("未认证或登录已过期", status_code=401)

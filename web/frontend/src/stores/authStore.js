@@ -14,7 +14,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const data = await api.getAuthStatus()
       configured.value = !!data.configured
-      authenticated.value = !!data.authenticated
+      authenticated.value = data.configured ? !!data.authenticated : true
       return data
     } catch (err) {
       error.value = err.message || '认证状态检查失败'
@@ -45,7 +45,7 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = ''
     try {
       await api.logout()
-      authenticated.value = false
+      authenticated.value = !configured.value
       return true
     } catch (err) {
       error.value = err.message || '退出失败'

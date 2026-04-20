@@ -38,10 +38,11 @@ export function clearCache(pattern) {
 async function request(path, options = {}) {
   const url = `${API_BASE}${path}`
   const method = options.method || 'GET'
+  const skipCache = !!options.skipCache
   const cacheKey = `${method}:${url}`
 
   // 只缓存 GET 请求
-  if (method === 'GET') {
+  if (method === 'GET' && !skipCache) {
     // 检查缓存
     const cached = getCache(cacheKey)
     if (cached) {
@@ -54,6 +55,9 @@ async function request(path, options = {}) {
     }
   }
 
+  const fetchOptions = { ...options }
+  delete fetchOptions.skipCache
+
   // 创建请求 Promise
   const requestPromise = (async () => {
     try {
@@ -61,9 +65,9 @@ async function request(path, options = {}) {
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          ...options.headers
+          ...fetchOptions.headers
         },
-        ...options
+        ...fetchOptions
       })
 
       if (!response.ok) {
@@ -76,21 +80,21 @@ async function request(path, options = {}) {
       const data = await response.json()
 
       // 缓存 GET 请求结果
-      if (method === 'GET') {
+      if (method === 'GET' && !skipCache) {
         setCache(cacheKey, data)
       }
 
       return data
     } finally {
       // 清除待处理请求
-      if (method === 'GET') {
+      if (method === 'GET' && !skipCache) {
         pendingRequests.delete(cacheKey)
       }
     }
   })()
 
   // 记录待处理请求
-  if (method === 'GET') {
+  if (method === 'GET' && !skipCache) {
     pendingRequests.set(cacheKey, requestPromise)
   }
 
@@ -117,8 +121,11 @@ export async function logout() {
 }
 
 // 获取会话列表
-export async function getSessions(skipCheck = false, format = 'auto') {
-  return request(`/sessions?skip_check=${skipCheck}&format=${format}`)
+export async function getSessions(skipCheck = false, format = 'auto', forceRefresh = false, limit = 10) {
+  const refreshParam = forceRefresh ? '&refresh=1' : ''
+  return request(`/sessions?skip_check=${skipCheck}&format=${format}&limit=${limit}${refreshParam}`, {
+    skipCache: forceRefresh,
+  })
 }
 
 // 获取单个会话

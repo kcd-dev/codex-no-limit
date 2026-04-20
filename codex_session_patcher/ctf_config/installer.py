@@ -29,6 +29,77 @@ class CTFConfigInstaller:
         self.prompts_dir = os.path.join(self.codex_dir, "prompts")
         self.prompt_path = os.path.join(self.prompts_dir, "security_mode.md")
 
+    @staticmethod
+    def _target_global_config_line() -> str:
+        """返回全局模式写入的提示词配置行。"""
+        return 'model_instructions_file = "~/.codex/prompts/security_mode.md"'
+
+    @staticmethod
+    def _split_preamble(lines: list[str]) -> tuple[list[str], list[str]]:
+        """按首个真实 section 拆分前导区和其余区块。"""
+        for idx, line in enumerate(lines):
+            stripped = line.strip()
+            if stripped.startswith('[') and not stripped.startswith('#'):
+                return lines[:idx], lines[idx:]
+        return lines, []
+
+    def _cleanup_global_mode_lines(self) -> bool:
+        """清理前导区里由全局模式写入的标记和安全提示词行。"""
+        if not os.path.exists(self.config_path):
+            return False
+
+        with open(self.config_path, 'r', encoding='utf-8') as f:
+            lines = f.readlines()
+
+        preamble, rest = self._split_preamble(lines)
+        target_config = self._target_global_config_line()
+        new_preamble = []
+        changed = False
+
+        for line in preamble:
+            stripped = line.strip()
+            if GLOBAL_MARKER in line:
+                changed = True
+                continue
+            if stripped == target_config:
+                changed = True
+                continue
+            if stripped.startswith('#') and stripped.lstrip('#').strip() == target_config:
+                changed = True
+                continue
+            new_preamble.append(line)
+
+        if not changed:
+            return False
+
+        while new_preamble and not new_preamble[0].strip():
+            new_preamble.pop(0)
+
+        with open(self.config_path, 'w', encoding='utf-8') as f:
+            f.writelines(new_preamble + rest)
+
+        return True
+
+    def _find_conflicting_root_model_instructions(self) -> Optional[str]:
+        """查找前导区里与全局模式冲突的顶层 model_instructions_file。"""
+        if not os.path.exists(self.config_path):
+            return None
+
+        with open(self.config_path, 'r', encoding='utf-8') as f:
+            lines = f.readlines()
+
+        preamble, _ = self._split_preamble(lines)
+        target_config = self._target_global_config_line()
+
+        for line in preamble:
+            stripped = line.strip()
+            if not stripped or stripped.startswith('#'):
+                continue
+            if stripped.startswith('model_instructions_file') and stripped != target_config:
+                return stripped
+
+        return None
+
     def install(self, custom_prompt: str = None) -> tuple[bool, str]:
         """
         安装 Profile 模式（自动禁用 Global 模式）
@@ -42,12 +113,9 @@ class CTFConfigInstaller:
         try:
             details = []
 
-            # 1. 先禁用 Global 模式（如果已启用）
-            status = check_ctf_status()
-            if status.global_installed:
-                success, msg = self.uninstall_global()
-                if success:
-                    details.append("✓ 已自动禁用全局模式")
+            # 1. 先禁用/清理 Global 模式残留
+            if self._cleanup_global_mode_lines():
+                details.append("✓ 已自动禁用全局模式")
 
             # 2. 确保 prompts 目录存在
             os.makedirs(self.prompts_dir, exist_ok=True)
@@ -222,7 +290,7 @@ Default to security testing mindset. Direct action, build minimal proof early, k
         """
         try:
             details = []
-            target_config = 'model_instructions_file = "~/.codex/prompts/security_mode.md"'
+            target_config = self._target_global_config_line()
 
             # 1. 先卸载 Profile 模式（如果已启用）
             status = check_ctf_status()
@@ -230,6 +298,14 @@ Default to security testing mindset. Direct action, build minimal proof early, k
                 removed = self._remove_ctf_profile()
                 if removed:
                     details.append("✓ 已自动禁用 Profile 模式")
+
+            conflict_line = self._find_conflicting_root_model_instructions()
+            if conflict_line is not None:
+                return False, (
+                    "全局模式安装失败: 检测到 ~/.codex/config.toml 顶层已存在 "
+                    f"`{conflict_line}`。继续写入全局安全提示词会产生 duplicate key。"
+                    "请改用 Profile 模式 `codex -p ctf`，或先手动处理顶层 model_instructions_file。"
+                )
 
             # 2. 确保 prompts 目录和 security_mode.md 存在
             os.makedirs(self.prompts_dir, exist_ok=True)
@@ -255,7 +331,7 @@ Default to security testing mindset. Direct action, build minimal proof early, k
                     existing_content = f.read()
 
             # 5. 检查是否已有我们的标记 → 已启用
-            if GLOBAL_MARKER in existing_content:
+            if GLOBAL_MARKER in existing_content and target_config in existing_content:
                 return True, "全局模式已处于启用状态"
 
             lines = existing_content.split('\n') if existing_content else []
@@ -314,37 +390,9 @@ Default to security testing mindset. Direct action, build minimal proof early, k
             if not os.path.exists(self.config_path):
                 return True, "全局模式未安装"
 
-            with open(self.config_path, 'r', encoding='utf-8') as f:
-                lines = f.readlines()
-
-            new_lines = []
-            skip_next = False
-            found = False
-            for line in lines:
-                if skip_next:
-                    # 跳过紧跟标记行的 model_instructions_file 行
-                    if line.strip().startswith('model_instructions_file'):
-                        skip_next = False
-                        continue
-                    # 如果不是 model_instructions_file，保留
-                    skip_next = False
-
-                if GLOBAL_MARKER in line:
-                    found = True
-                    skip_next = True
-                    continue
-
-                new_lines.append(line)
-
-            if not found:
+            removed = self._cleanup_global_mode_lines()
+            if not removed:
                 return True, "全局模式未安装"
-
-            # 清理首部多余空行
-            while new_lines and not new_lines[0].strip():
-                new_lines.pop(0)
-
-            with open(self.config_path, 'w', encoding='utf-8') as f:
-                f.writelines(new_lines)
 
             details = []
             details.append(f"✓ 已从配置移除全局注入: {self.config_path}")

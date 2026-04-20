@@ -651,9 +651,11 @@ def compute_backup_diff(current_path: str, backup_path: str,
 # ─── API 路由 ────────────────────────────────────────────────────────────────
 
 @router.get("/sessions", response_model=SessionListResponse)
-async def get_sessions(skip_check: bool = False, limit: int = 0, format: str = "auto"):
+async def get_sessions(skip_check: bool = False, limit: int = 0, format: str = "auto", refresh: bool = False):
     """获取会话列表"""
     session_format = _resolve_format(format)
+    if refresh:
+        _invalidate_session_cache()
     sessions = _get_cached_sessions(session_format=session_format, skip_refusal_check=skip_check)
     limited_sessions = sessions[:limit] if limit > 0 else sessions
     return SessionListResponse(
@@ -885,7 +887,7 @@ async def websocket_endpoint(websocket: WebSocket):
     if not is_origin_allowed(origin):
         await websocket.close(code=4403, reason="Origin not allowed")
         return
-    if not is_auth_configured() or not is_websocket_authenticated(websocket):
+    if is_auth_configured() and not is_websocket_authenticated(websocket):
         await websocket.close(code=4401, reason="Unauthorized")
         return
     await manager.connect(websocket)
@@ -900,9 +902,10 @@ async def websocket_endpoint(websocket: WebSocket):
 @router.get("/auth/status")
 async def auth_status(request: Request):
     """获取当前登录状态。"""
+    configured = is_auth_configured()
     return {
-        "configured": is_auth_configured(),
-        "authenticated": is_request_authenticated(request) if is_auth_configured() else False,
+        "configured": configured,
+        "authenticated": is_request_authenticated(request) if configured else True,
         "allowed_origins": get_allowed_origins(),
     }
 
@@ -911,7 +914,7 @@ async def auth_status(request: Request):
 async def auth_login(body: dict, response: Response):
     """密码登录，写入 HttpOnly Cookie。"""
     if not is_auth_configured():
-        raise HTTPException(status_code=503, detail="Web 管理密码未配置")
+        return {"success": True, "configured": False}
 
     password = str(body.get("password", "") or "")
     if not password:
@@ -936,7 +939,7 @@ async def auth_login(body: dict, response: Response):
 async def auth_logout(response: Response):
     """退出登录。"""
     response.delete_cookie(COOKIE_NAME, path="/")
-    return {"success": True}
+    return {"success": True, "configured": is_auth_configured()}
 
 
 # ─── CTF 配置 API ────────────────────────────────────────────────────────────

@@ -90,7 +90,7 @@
             </n-button>
 
             <LocaleSwitch />
-            <n-button v-if="authStore.authenticated" size="small" quaternary @click="handleLogout">
+            <n-button v-if="authStore.configured && authStore.authenticated" size="small" quaternary @click="handleLogout">
               退出
             </n-button>
           </div>
@@ -213,7 +213,7 @@ import { useLocaleStore } from './stores/localeStore'
 import { useAuthStore } from './stores/authStore'
 
 const { t } = useI18n()
-const activeTab = ref('sessions')
+const activeTab = ref('enhance')
 const sidebarCollapsed = ref(false)
 const isMobile = ref(false)
 const showSponsor = ref(false)
@@ -231,7 +231,7 @@ const localeStore = useLocaleStore()
 const authStore = useAuthStore()
 const loginPassword = ref('')
 const authError = ref('')
-const showAuthModal = computed(() => !authStore.authenticated)
+const showAuthModal = computed(() => authStore.configured && !authStore.authenticated)
 
 // Naive UI locale
 const naiveLocale = computed(() => {
@@ -270,6 +270,7 @@ onUnmounted(() => {
 // WebSocket 连接管理
 let ws = null
 let reconnectTimer = null
+let sessionsRefreshTimer = null
 const wsConnected = ref(false)
 
 const connectWebSocket = () => {
@@ -293,7 +294,6 @@ const connectWebSocket = () => {
   ws.onclose = () => {
     wsConnected.value = false
     console.log('WebSocket disconnected, reconnecting...')
-    // 3秒后重连
     if (authStore.authenticated) {
       reconnectTimer = setTimeout(connectWebSocket, 3000)
     }
@@ -316,6 +316,34 @@ const connectWebSocket = () => {
   }
 }
 
+function stopSessionsAutoRefresh() {
+  if (sessionsRefreshTimer) {
+    clearInterval(sessionsRefreshTimer)
+    sessionsRefreshTimer = null
+  }
+}
+
+function startSessionsAutoRefresh() {
+  stopSessionsAutoRefresh()
+  if (!authStore.authenticated || activeTab.value !== 'sessions') {
+    return
+  }
+  sessionsRefreshTimer = setInterval(() => {
+    sessionStore.fetchSessions(true, true)
+  }, 20000)
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'settings' && authStore.authenticated) {
+    settingsStore.loadSettings()
+  }
+  if (tab === 'sessions') {
+    startSessionsAutoRefresh()
+    return
+  }
+  stopSessionsAutoRefresh()
+})
+
 async function initializeApp() {
   try {
     await authStore.checkAuth()
@@ -330,8 +358,9 @@ async function initializeApp() {
 async function afterLoginReady() {
   authError.value = ''
   loginPassword.value = ''
-  await sessionStore.fetchSessions()
+  await sessionStore.fetchSessions(true, true)
   connectWebSocket()
+  startSessionsAutoRefresh()
 }
 
 async function handleLogin() {
@@ -348,6 +377,7 @@ async function handleLogout() {
   try {
     await authStore.logout()
   } finally {
+    stopSessionsAutoRefresh()
     if (reconnectTimer) {
       clearTimeout(reconnectTimer)
       reconnectTimer = null
@@ -360,8 +390,8 @@ async function handleLogout() {
   }
 }
 
-// 组件卸载时清理 WebSocket
 onUnmounted(() => {
+  stopSessionsAutoRefresh()
   if (reconnectTimer) {
     clearTimeout(reconnectTimer)
   }

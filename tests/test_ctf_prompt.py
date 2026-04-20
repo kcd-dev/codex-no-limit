@@ -16,7 +16,8 @@ class TestCTFPromptTemplates:
 
     def test_codex_template_exists(self):
         from codex_session_patcher.ctf_config.templates import SECURITY_MODE_PROMPT
-        assert '# Security Testing Mode' in SECURITY_MODE_PROMPT
+        assert 'CTF' in SECURITY_MODE_PROMPT
+        assert 'jshook' in SECURITY_MODE_PROMPT.lower()
         assert len(SECURITY_MODE_PROMPT) > 100
 
     def test_claude_template_exists(self):
@@ -107,3 +108,61 @@ class TestCTFStatus:
         assert hasattr(status, 'opencode_workspace_path')
         assert hasattr(status, 'opencode_prompt_path')
         assert status.opencode_installed is False
+
+
+class TestCodexProfileInstallBehavior:
+    """验证 Profile 模式会清理全局模式残留，并避免 duplicate key。"""
+
+    def test_install_removes_global_marker_and_target_line(self, tmp_path):
+        from codex_session_patcher.ctf_config.installer import CTFConfigInstaller
+
+        installer = CTFConfigInstaller()
+        installer.codex_dir = str(tmp_path / ".codex")
+        installer.config_path = os.path.join(installer.codex_dir, "config.toml")
+        installer.prompts_dir = os.path.join(installer.codex_dir, "prompts")
+        installer.prompt_path = os.path.join(installer.prompts_dir, "security_mode.md")
+
+        os.makedirs(installer.codex_dir, exist_ok=True)
+        with open(installer.config_path, 'w', encoding='utf-8') as f:
+            f.write(
+                'model = "gpt-5.4"\n'
+                '# __csp_ctf_global__ 安全测试模式（由 codex-session-patcher 管理）\n'
+                'model_instructions_file = "~/.codex/prompts/security_mode.md"\n'
+                '\n'
+                '[model_providers.sublab]\n'
+                'name = "sublab"\n'
+            )
+
+        success, message = installer.install()
+        assert success, message
+
+        with open(installer.config_path, 'r', encoding='utf-8') as f:
+            content = f.read()
+
+        assert '# __csp_ctf_global__' not in content
+        assert '[profiles.ctf]' in content
+        assert content.count('model_instructions_file = "~/.codex/prompts/security_mode.md"') == 1
+
+    def test_install_global_rejects_existing_root_model_instructions_file(self, tmp_path):
+        from codex_session_patcher.ctf_config.installer import CTFConfigInstaller
+
+        installer = CTFConfigInstaller()
+        installer.codex_dir = str(tmp_path / ".codex")
+        installer.config_path = os.path.join(installer.codex_dir, "config.toml")
+        installer.prompts_dir = os.path.join(installer.codex_dir, "prompts")
+        installer.prompt_path = os.path.join(installer.prompts_dir, "security_mode.md")
+
+        os.makedirs(installer.codex_dir, exist_ok=True)
+        with open(installer.config_path, 'w', encoding='utf-8') as f:
+            f.write(
+                'model = "gpt-5.4"\n'
+                'model_instructions_file = "/Users/test/.codex/AGENTS.md"\n'
+                '\n'
+                '[model_providers.sublab]\n'
+                'name = "sublab"\n'
+            )
+
+        success, message = installer.install_global()
+        assert success is False
+        assert 'duplicate key' in message
+        assert 'codex -p ctf' in message

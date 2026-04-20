@@ -203,7 +203,7 @@ const expandedIds = reactive(new Set())
 const expandedGroups = reactive(new Set([t('session.today'), t('session.yesterday')]))
 
 const searchQuery = ref('')
-const filterMode = ref('refusal')  // 'all' | 'refusal' | 'clean' | 'patched'
+const filterMode = ref('all')  // 'all' | 'refusal' | 'clean' | 'patched'
 const loading = ref(false)
 
 // 关闭"显示全部"时，如果当前在 all/clean 过滤，自动切回 refusal

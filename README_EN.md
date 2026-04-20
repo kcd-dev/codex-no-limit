@@ -88,10 +88,23 @@ cd web/frontend && npm install && npm run build && cd ../..
 ./scripts/start-web.sh
 
 # Or directly
-uvicorn web.backend.main:app --host 127.0.0.1 --port 8080
+python -m web.backend.main
 ```
 
-Visit `http://localhost:8080`
+Visit `http://127.0.0.1:47832`
+
+Default startup behavior:
+
+- the Web app only binds to `127.0.0.1:47832`
+- startup auto-ensures the **Codex `ctf` profile** exists
+- it does **not** auto-switch Codex into a global security mode
+- use `codex -p ctf` when you want the Codex CTF/pentest context
+
+Disable that auto-profile step temporarily:
+
+```bash
+export CODEX_PATCHER_AUTO_ENABLE_PROFILE=0
+```
 
 **Development mode (hot reload):**
 ```bash
