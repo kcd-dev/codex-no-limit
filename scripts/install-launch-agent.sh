@@ -131,13 +131,13 @@ cat >"$AUTO_CLEAN_PLIST_PATH" <<EOF
 EOF
 
 launchctl bootout "gui/$UID_VALUE" "$WEB_PLIST_PATH" >/dev/null 2>&1 || true
-launchctl bootstrap "gui/$UID_VALUE" "$WEB_PLIST_PATH"
 launchctl enable "gui/$UID_VALUE/$WEB_LABEL"
+launchctl bootstrap "gui/$UID_VALUE" "$WEB_PLIST_PATH"
 launchctl kickstart -k "gui/$UID_VALUE/$WEB_LABEL"
 
 launchctl bootout "gui/$UID_VALUE" "$AUTO_CLEAN_PLIST_PATH" >/dev/null 2>&1 || true
-launchctl bootstrap "gui/$UID_VALUE" "$AUTO_CLEAN_PLIST_PATH"
 launchctl enable "gui/$UID_VALUE/$AUTO_CLEAN_LABEL"
+launchctl bootstrap "gui/$UID_VALUE" "$AUTO_CLEAN_PLIST_PATH"
 launchctl kickstart -k "gui/$UID_VALUE/$AUTO_CLEAN_LABEL"
 
 echo "✅ LaunchAgent 已安装并启动"
