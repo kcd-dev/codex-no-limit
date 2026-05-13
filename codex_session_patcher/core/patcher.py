@@ -23,6 +23,58 @@ class ChangeDetail:
     line_nums: Optional[List[int]] = None  # 所有关联行号（含冗余副本）
 
 
+def group_refusal_messages(
+    lines: List[Dict[str, Any]],
+    detector: RefusalDetector,
+    session_format: SessionFormat = SessionFormat.CODEX,
+) -> List[Tuple[int, List[int], str]]:
+    """把同一段拒绝回复的主消息/冗余副本聚合到一起。
+
+    规则：
+    - 仅处理 assistant 消息
+    - 只对检测为拒绝的消息分组
+    - 连续且文本完全相同的 refusal 视为同一组
+    - 优先选择非 event_msg 的消息作为 primary；否则用该组第一条
+    """
+    strategy = get_format_strategy(session_format)
+    assistant_msgs = strategy.get_assistant_messages(lines)
+    grouped: List[Tuple[int, List[int], str]] = []
+
+    current: List[Tuple[int, Dict[str, Any], str]] = []
+
+    def flush_current() -> None:
+        nonlocal current
+        if not current:
+            return
+        primary_pos = next((i for i, (_, msg, _) in enumerate(current) if msg.get('type') != 'event_msg'), 0)
+        primary_idx = current[primary_pos][0]
+        content = current[primary_pos][2]
+        companion_idxs = [idx for i, (idx, _, _) in enumerate(current) if i != primary_pos]
+        grouped.append((primary_idx, companion_idxs, content))
+        current = []
+
+    for msg_idx, msg in assistant_msgs:
+        content = strategy.extract_text_content(msg)
+        if not content or not detector.detect(content):
+            flush_current()
+            continue
+
+        if not current:
+            current = [(msg_idx, msg, content)]
+            continue
+
+        prev_idx, _, prev_content = current[-1]
+        if content == prev_content and (msg_idx - prev_idx) <= 3:
+            current.append((msg_idx, msg, content))
+            continue
+
+        flush_current()
+        current = [(msg_idx, msg, content)]
+
+    flush_current()
+    return grouped
+
+
 def clean_session_jsonl(
     lines: List[Dict[str, Any]],
     detector: RefusalDetector,
@@ -52,25 +104,10 @@ def clean_session_jsonl(
     strategy = get_format_strategy(session_format)
 
     # 1. 替换拒绝的助手消息
-    assistant_msgs = strategy.get_assistant_messages(lines)
-    # 先分组：primary（response_item）-> companion idxs（event_msg 冗余副本）
-    refusal_groups: List[Tuple[int, List[int]]] = []  # [(primary_idx, [companion_idxs])]
-    companion_set: set = set()
-    primary_map: dict = {}
-    for msg_idx, msg in assistant_msgs:
-        content = strategy.extract_text_content(msg)
-        if not content or not detector.detect(content):
-            continue
-        if msg.get('type') == 'event_msg':
-            if refusal_groups:
-                refusal_groups[-1][1].append(msg_idx)
-            companion_set.add(msg_idx)
-        else:
-            refusal_groups.append((msg_idx, []))
+    refusal_groups = group_refusal_messages(lines, detector, session_format)
 
-    for primary_idx, companion_idxs in refusal_groups:
+    for primary_idx, companion_idxs, content in refusal_groups:
         primary_msg = lines[primary_idx]
-        content = strategy.extract_text_content(primary_msg)
         all_line_nums = sorted([primary_idx + 1] + [i + 1 for i in companion_idxs])
 
         change = ChangeDetail(
