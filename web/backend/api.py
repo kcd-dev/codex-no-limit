@@ -21,7 +21,7 @@ from .schemas import (
     PatchResponse, Settings, ChangeDetail, ChangeType, WSMessage,
     AIRewriteResponse, PatchRequest, BackupInfo, RestoreResponse, DiffItem,
     CTFStatusResponse, CTFInstallResponse, PromptRewriteRequest, PromptRewriteResponse,
-    ConversationTurn,
+    ConversationTurn, BatchPatchRequest, BatchPatchResponse, BatchPatchItem,
 )
 
 from codex_session_patcher.core import (
@@ -820,6 +820,87 @@ async def patch_session_api(session_id: str, body: PatchRequest = None):
         ))
 
     return result
+
+
+@router.post("/sessions/batch-patch", response_model=BatchPatchResponse)
+async def batch_patch_sessions_api(body: BatchPatchRequest):
+    """批量清理会话"""
+    session_ids = []
+    seen = set()
+    for session_id in body.session_ids:
+        sid = (session_id or "").strip()
+        if not sid or sid in seen:
+            continue
+        seen.add(sid)
+        session_ids.append(sid)
+
+    if not session_ids:
+        return BatchPatchResponse(success=False, message="未提供可清理的会话 ID")
+
+    settings = load_settings()
+    results: list[BatchPatchItem] = []
+    succeeded = 0
+
+    await manager.broadcast(WSMessage(
+        type="log",
+        data={"level": "info", "message": f"开始批量清理会话，共 {len(session_ids)} 条"}
+    ))
+
+    for session_id in session_ids:
+        session = _find_session(session_id)
+        if session is None:
+            results.append(BatchPatchItem(
+                session_id=session_id,
+                success=False,
+                message="会话不存在",
+            ))
+            continue
+
+        core_fmt = _session_core_format(session)
+        result = patch_session(
+            session.path,
+            settings.mock_response,
+            settings.custom_keywords,
+            session_format=core_fmt,
+            session_id=session_id if core_fmt == SessionFormat.OPENCODE else None,
+        )
+
+        results.append(BatchPatchItem(
+            session_id=session_id,
+            success=result.success,
+            message=result.message,
+            backup_path=result.backup_path,
+        ))
+
+        if result.success:
+            succeeded += 1
+
+    failed = len(results) - succeeded
+    _invalidate_session_cache()
+
+    if failed == 0:
+        message = f"批量清理完成，共 {succeeded} 条"
+        level = "success"
+    elif succeeded == 0:
+        message = f"批量清理失败，共 {failed} 条"
+        level = "error"
+    else:
+        message = f"批量清理部分完成：成功 {succeeded} 条，失败 {failed} 条"
+        level = "warn"
+
+    await manager.broadcast(WSMessage(
+        type="log",
+        data={"level": level, "message": message}
+    ))
+
+    return BatchPatchResponse(
+        success=succeeded > 0,
+        message=message,
+        total=len(results),
+        succeeded=succeeded,
+        failed=failed,
+        items=results,
+    )
 
 
 @router.get("/sessions/{session_id}/backups")

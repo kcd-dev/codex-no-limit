@@ -160,6 +160,22 @@ export const useSessionStore = defineStore('session', () => {
     }
   }
 
+  async function batchPatchSessions(sessionIds) {
+    try {
+      const data = await api.batchPatchSessions(sessionIds)
+      await fetchSessions(true, true)
+
+      if (selectedId.value && sessionIds.includes(selectedId.value)) {
+        await previewSession(selectedId.value)
+      }
+
+      return data
+    } catch (error) {
+      console.error('Failed to batch patch sessions:', error)
+      throw error
+    }
+  }
+
   async function listBackups(id) {
     return api.listBackups(id || selectedId.value)
   }
@@ -210,6 +226,7 @@ export const useSessionStore = defineStore('session', () => {
     previewSession,
     requestAIRewrite,
     patchSession,
+    batchPatchSessions,
     listBackups,
     restoreSession,
     getSelectedSession,

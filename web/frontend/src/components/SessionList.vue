@@ -3,6 +3,16 @@
     <div class="list-header">
       <span class="title">{{ $t('session.title') }}</span>
       <div class="header-actions">
+        <n-button
+          size="tiny"
+          type="error"
+          secondary
+          :disabled="refusalSessions.length === 0 || batchCleaning"
+          :loading="batchCleaning"
+          @click="cleanAllRefusals"
+        >
+          {{ batchCleaning ? $t('session.batchCleaning') : `${$t('session.batchClean')} ${refusalSessions.length}` }}
+        </n-button>
         <n-button text size="small" @click="refresh" :loading="loading">
           <template #icon>
             <n-icon><RefreshOutline /></n-icon>
@@ -205,6 +215,7 @@ const expandedGroups = reactive(new Set([t('session.today'), t('session.yesterda
 const searchQuery = ref('')
 const filterMode = ref('all')  // 'all' | 'refusal' | 'clean' | 'patched'
 const loading = ref(false)
+const batchCleaning = ref(false)
 
 // 关闭"显示全部"时，如果当前在 all/clean 过滤，自动切回 refusal
 watch(() => settingsStore.showAllSessions, (val) => {
@@ -263,6 +274,10 @@ const filteredSessions = computed(() => {
     )
   }
   return list
+})
+
+const refusalSessions = computed(() => {
+  return filteredSessions.value.filter(session => session.has_refusal)
 })
 
 // 按日期分组
@@ -339,9 +354,39 @@ function toggleGroup(label) {
 async function refresh() {
   loading.value = true
   try {
-    await sessionStore.fetchSessions()
+    await sessionStore.fetchSessions(true, true)
   } finally {
     loading.value = false
+  }
+}
+
+async function cleanAllRefusals() {
+  batchCleaning.value = true
+  try {
+    await sessionStore.fetchSessions(true, true)
+    const targetIds = filteredSessions.value
+      .filter(session => session.has_refusal)
+      .map(session => session.id)
+
+    if (targetIds.length === 0) {
+      message.warning(t('session.batchCleanEmpty'))
+      return
+    }
+
+    const result = await sessionStore.batchPatchSessions(targetIds)
+    if (result.failed > 0 && result.succeeded > 0) {
+      message.warning(result.message)
+      return
+    }
+    if (result.success) {
+      message.success(result.message)
+      return
+    }
+    message.error(result.message)
+  } catch (error) {
+    message.error(error.message || t('common.error'))
+  } finally {
+    batchCleaning.value = false
   }
 }
 

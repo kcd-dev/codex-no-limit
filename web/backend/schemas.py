@@ -133,6 +133,29 @@ class PatchRequest(BaseModel):
     replacements: List[PatchReplacementItem] = []
 
 
+class BatchPatchRequest(BaseModel):
+    """批量清理请求"""
+    session_ids: List[str] = []
+
+
+class BatchPatchItem(BaseModel):
+    """单个会话批量清理结果"""
+    session_id: str
+    success: bool
+    message: str
+    backup_path: Optional[str] = None
+
+
+class BatchPatchResponse(BaseModel):
+    """批量清理结果"""
+    success: bool
+    message: str
+    total: int = 0
+    succeeded: int = 0
+    failed: int = 0
+    items: List[BatchPatchItem] = []
+
+
 class BackupInfo(BaseModel):
     """备份信息"""
     filename: str

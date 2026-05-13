@@ -156,6 +156,14 @@ export async function patchSession(id, replacements = null) {
   return request(`/sessions/${id}/patch`, options)
 }
 
+export async function batchPatchSessions(sessionIds) {
+  clearCache('sessions')
+  return request('/sessions/batch-patch', {
+    method: 'POST',
+    body: JSON.stringify({ session_ids: sessionIds })
+  })
+}
+
 // 列出备份
 export async function listBackups(id) {
   return request(`/sessions/${id}/backups`)
