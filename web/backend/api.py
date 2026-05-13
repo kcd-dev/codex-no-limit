@@ -156,7 +156,7 @@ def check_session_refusal(file_path: str, fmt: SessionFormat = SessionFormat.COD
     count = 0
     strategy = get_format_strategy(fmt)
     try:
-        with open(file_path, 'r', encoding='utf-8') as f:
+        with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
             lines = []
             for raw_line in f:
                 raw_line = raw_line.strip()
@@ -656,8 +656,29 @@ async def get_sessions(skip_check: bool = False, limit: int = 0, format: str = "
     session_format = _resolve_format(format)
     if refresh:
         _invalidate_session_cache()
-    sessions = _get_cached_sessions(session_format=session_format, skip_refusal_check=skip_check)
-    limited_sessions = sessions[:limit] if limit > 0 else sessions
+
+    if skip_check:
+        sessions = _get_cached_sessions(session_format=session_format, skip_refusal_check=True)
+        limited_sessions = sessions[:limit] if limit > 0 else sessions
+    else:
+        # 列表页优先返回结果；拒绝检测只针对当前实际返回的前 N 条执行，
+        # 避免每次刷新都全量扫描历史会话导致接口长时间阻塞。
+        sessions = _get_cached_sessions(session_format=session_format, skip_refusal_check=True)
+        limited_sessions = sessions[:limit] if limit > 0 else sessions
+
+        for idx, session in enumerate(limited_sessions):
+            try:
+                core_fmt = _session_core_format(session)
+                if core_fmt == SessionFormat.OPENCODE:
+                    continue
+                has_refusal, refusal_count = check_session_refusal(session.path, core_fmt)
+                limited_sessions[idx] = session.model_copy(update={
+                    'has_refusal': has_refusal,
+                    'refusal_count': refusal_count,
+                })
+            except Exception:
+                logger.warning("会话列表拒绝检测失败: %s", session.path, exc_info=True)
+
     return SessionListResponse(
         sessions=limited_sessions,
         total=len(sessions),

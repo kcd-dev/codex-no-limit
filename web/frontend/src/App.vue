@@ -329,7 +329,7 @@ function startSessionsAutoRefresh() {
     return
   }
   sessionsRefreshTimer = setInterval(() => {
-    sessionStore.fetchSessions(true, true)
+    sessionStore.fetchSessions(false, true)
   }, 20000)
 }
 
@@ -358,7 +358,7 @@ async function initializeApp() {
 async function afterLoginReady() {
   authError.value = ''
   loginPassword.value = ''
-  await sessionStore.fetchSessions(true, true)
+  await sessionStore.fetchSessions(false, true)
   connectWebSocket()
   startSessionsAutoRefresh()
 }

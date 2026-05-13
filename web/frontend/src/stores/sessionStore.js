@@ -27,7 +27,7 @@ export const useSessionStore = defineStore('session', () => {
     return claudeSessions.value
   })
 
-  async function fetchSessions(checkRefusal = true, forceRefresh = false) {
+  async function fetchSessions(checkRefusal = false, forceRefresh = false) {
     loading.value = true
     try {
       const settingsStore = useSettingsStore()
