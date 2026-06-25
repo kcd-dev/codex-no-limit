@@ -292,6 +292,7 @@ export CODEX_PATCHER_AUTO_CLEAN_FORMAT=codex
 export CODEX_PATCHER_AUTO_CLEAN_SCOPE=latest
 export CODEX_PATCHER_AUTO_CLEAN_INTERVAL=60
 export CODEX_PATCHER_AUTO_CLEAN_NO_BACKUP=0
+export CODEX_PATCHER_AUTO_CLEAN_BACKUP_DIR=/Volumes/otherdata/mac/codex/bak/sessions
 ./scripts/install-launch-agent.sh
 ```
 
@@ -301,6 +302,7 @@ export CODEX_PATCHER_AUTO_CLEAN_NO_BACKUP=0
 - `CODEX_PATCHER_AUTO_CLEAN_SCOPE`：`latest` / `all`
 - `CODEX_PATCHER_AUTO_CLEAN_INTERVAL`：秒，默认 `60`
 - `CODEX_PATCHER_AUTO_CLEAN_NO_BACKUP`：`1` 表示不备份，默认 `0`
+- `CODEX_PATCHER_AUTO_CLEAN_BACKUP_DIR`：JSONL 清理前备份目录，默认 `/Volumes/otherdata/mac/codex/bak/sessions`
 
 如果你想卸载开机自启动：
 

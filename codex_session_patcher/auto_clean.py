@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 from datetime import datetime
+from typing import Optional
 import json as _json
 
 from .core import (
@@ -24,6 +25,7 @@ from .core.patcher import save_session_jsonl
 from .core.sqlite_adapter import DEFAULT_OPENCODE_DB
 
 DEFAULT_CONFIG_FILE = os.path.expanduser("~/.codex-patcher/config.json")
+DEFAULT_AUTO_CLEAN_BACKUP_DIR = "/Volumes/otherdata/mac/codex/bak/sessions"
 
 
 def load_config() -> dict:
@@ -98,6 +100,47 @@ def iter_target_sessions(sessions, scope: str):
     return sessions[:1]
 
 
+def resolve_backup_dir(backup_dir: Optional[str] = None) -> str:
+    """解析自动清理 JSONL 备份目录。"""
+    configured = (
+        backup_dir
+        or os.environ.get("CODEX_PATCHER_AUTO_CLEAN_BACKUP_DIR")
+        or DEFAULT_AUTO_CLEAN_BACKUP_DIR
+    )
+    return os.path.expanduser(configured)
+
+
+def build_session_backup_path(
+    session_path: str,
+    session_root: str,
+    backup_dir: Optional[str] = None,
+    timestamp: Optional[str] = None,
+) -> str:
+    """按原 sessions 相对目录生成外置备份路径。"""
+    backup_root = resolve_backup_dir(backup_dir)
+    timestamp = timestamp or datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    session_real = os.path.realpath(os.path.expanduser(session_path))
+    root_real = os.path.realpath(os.path.expanduser(session_root))
+    try:
+        if os.path.commonpath([session_real, root_real]) == root_real:
+            relative_path = os.path.relpath(session_real, root_real)
+        else:
+            relative_path = session_real.lstrip(os.sep)
+    except ValueError:
+        relative_path = session_real.lstrip(os.sep)
+
+    return os.path.join(backup_root, f"{relative_path}.{timestamp}.bak")
+
+
+def copy_session_backup(session_path: str, session_root: str, backup_dir: Optional[str] = None) -> str:
+    """复制 JSONL 会话备份到统一备份目录。"""
+    backup_path = build_session_backup_path(session_path, session_root, backup_dir)
+    os.makedirs(os.path.dirname(backup_path), exist_ok=True)
+    shutil.copy2(session_path, backup_path)
+    return backup_path
+
+
 def process_jsonl_sessions(
     session_format: SessionFormat,
     scope: str,
@@ -105,9 +148,11 @@ def process_jsonl_sessions(
     verbose_empty: bool,
     detector: RefusalDetector,
     mock_response: str,
+    backup_dir: Optional[str] = None,
 ) -> int:
     """处理 Codex / Claude Code 的 JSONL 会话。"""
     session_parser = SessionParser(session_format=session_format)
+    session_root = os.path.expanduser(session_parser.session_dir)
     sessions = session_parser.list_sessions()
     if not sessions:
         if verbose_empty:
@@ -134,9 +179,14 @@ def process_jsonl_sessions(
 
         backup_path = None
         if not no_backup:
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            backup_path = f"{session.path}.{timestamp}.bak"
-            shutil.copy2(session.path, backup_path)
+            try:
+                backup_path = copy_session_backup(session.path, session_root, backup_dir)
+            except Exception as exc:
+                print(
+                    f"[{now_str()}] 备份失败，已跳过本轮修改：{session_label(session)}，原因：{exc}",
+                    file=sys.stderr,
+                )
+                continue
 
         save_session_jsonl(cleaned_lines, session.path)
         summary = summarize_changes(changes)
@@ -210,6 +260,7 @@ def run_auto_clean_once(
     scope: str = "latest",
     no_backup: bool = False,
     verbose_empty: bool = False,
+    backup_dir: Optional[str] = None,
 ) -> int:
     """执行一次自动清理。"""
     config = load_config()
@@ -235,6 +286,7 @@ def run_auto_clean_once(
         verbose_empty=verbose_empty,
         detector=detector,
         mock_response=mock_response,
+        backup_dir=backup_dir,
     )
 
 
@@ -250,6 +302,11 @@ def main():
     parser.add_argument("--latest", action="store_true", help="只处理最新会话")
     parser.add_argument("--all", action="store_true", help="处理全部会话")
     parser.add_argument("--no-backup", action="store_true", help="跳过备份")
+    parser.add_argument(
+        "--backup-dir",
+        default=None,
+        help=f"JSONL 备份目录，默认 {DEFAULT_AUTO_CLEAN_BACKUP_DIR}",
+    )
     parser.add_argument("--verbose-empty", action="store_true", help="无变更时也输出状态")
     args = parser.parse_args()
 
@@ -269,6 +326,7 @@ def main():
             scope=scope,
             no_backup=args.no_backup,
             verbose_empty=args.verbose_empty,
+            backup_dir=args.backup_dir,
         )
     finally:
         try:

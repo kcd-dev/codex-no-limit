@@ -18,6 +18,7 @@ fi
 FORMAT="${CODEX_PATCHER_AUTO_CLEAN_FORMAT:-codex}"
 SCOPE="${CODEX_PATCHER_AUTO_CLEAN_SCOPE:-latest}"
 NO_BACKUP="${CODEX_PATCHER_AUTO_CLEAN_NO_BACKUP:-0}"
+BACKUP_DIR="${CODEX_PATCHER_AUTO_CLEAN_BACKUP_DIR:-/Volumes/otherdata/mac/codex/bak/sessions}"
 VERBOSE_EMPTY="${CODEX_PATCHER_AUTO_CLEAN_VERBOSE_EMPTY:-0}"
 
 ARGS=( -m codex_session_patcher.auto_clean --format "$FORMAT" )
@@ -33,6 +34,10 @@ case "$NO_BACKUP" in
         ARGS+=( --no-backup )
         ;;
 esac
+
+if [ -n "$BACKUP_DIR" ]; then
+    ARGS+=( --backup-dir "$BACKUP_DIR" )
+fi
 
 if [ -t 1 ] || [ "$VERBOSE_EMPTY" = "1" ] || [ "$VERBOSE_EMPTY" = "true" ] || [ "$VERBOSE_EMPTY" = "TRUE" ] || [ "$VERBOSE_EMPTY" = "yes" ] || [ "$VERBOSE_EMPTY" = "YES" ] || [ "$VERBOSE_EMPTY" = "on" ] || [ "$VERBOSE_EMPTY" = "ON" ]; then
     ARGS+=( --verbose-empty )
